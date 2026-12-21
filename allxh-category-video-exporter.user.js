@@ -206,9 +206,7 @@
             Object.entries(attrs).forEach(([name, value]) => {
                 if (/preview|trailer|video|clip|source/i.test(name)) {
                     const candidate = absoluteUrl(value);
-                    if (candidate && /\.(mp4|webm|m3u8)(?:$|[?#])/i.test(candidate)) {
-                        previewCandidates.push(candidate);
-                    }
+                    if (candidate) previewCandidates.push(candidate);
                 }
             });
         });
@@ -333,7 +331,10 @@
         const rel = links.find(link =>
             (link.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('next')
         );
-        if (rel) return absoluteUrl(rel.getAttribute('href'));
+        if (rel) {
+            const candidate = absoluteUrl(rel.getAttribute('href'));
+            if (candidate && new URL(candidate).hostname === location.hostname) return candidate;
+        }
 
         const next = links.find(link => {
             const label = [
@@ -343,7 +344,10 @@
             return /\bnext\b|pagination-next|next-page/.test(label) ||
                 /^(›|»|→|❯|❯❯)$/.test(cleanText(link.innerText));
         });
-        if (next) return absoluteUrl(next.getAttribute('href'));
+        if (next) {
+            const candidate = absoluteUrl(next.getAttribute('href'));
+            if (candidate && new URL(candidate).hostname === location.hostname) return candidate;
+        }
 
         const numbered = links.map(link => ({
             href: absoluteUrl(link.getAttribute('href')),
@@ -351,7 +355,7 @@
         })).filter(item => item.href && Number.isInteger(item.number) && item.number > pageNumber)
           .sort((a, b) => a.number - b.number);
 
-        if (numbered.length) return numbered[0].href;
+        if (numbered.length && new URL(numbered[0].href).hostname === location.hostname) return numbered[0].href;
         return '';
     }
 
