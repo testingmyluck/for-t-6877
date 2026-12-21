@@ -360,13 +360,40 @@ def build_category_page_url(category_url: str, page_number: int) -> str:
 
 
 def looks_like_access_gate(html: str, card_count: int) -> bool:
+    """Detect visible text gates and server-declared blur/age-wall states."""
     if card_count:
         return False
+
+    lowered = html.lower()
+    blurred_flag = bool(re.search(r'"?isblurred"?\\s*:\\s*true', lowered))
+    age_wall_asset = "age-verification-wall.css" in lowered
+    if blurred_flag and age_wall_asset:
+        return True
+
     text = clean_text(BeautifulSoup(html, "html.parser").get_text(" ", strip=True)).lower()
     return any(phrase in text for phrase in (
         "join xhamster", "sign up to continue", "log in to continue",
         "verification process", "verify your age", "age verification",
     ))
+
+
+def safe_page_diagnostic(html: str, page_url: str, card_count: int) -> dict[str, Any]:
+    """Build a compact diagnostic without storing inline scripts or session telemetry."""
+    soup = BeautifulSoup(html, "html.parser")
+    body_text = clean_text(soup.body.get_text(" ", strip=True) if soup.body else "")
+    blurred_flag = bool(re.search(r'"?isblurred"?\\s*:\\s*true', html, re.I))
+    return {
+        "page_url": page_url,
+        "page_title": clean_text(soup.title.get_text(" ", strip=True)) if soup.title else "",
+        "http_html_bytes": len(html.encode("utf-8", errors="replace")),
+        "video_cards_found": card_count,
+        "anchors_found": len(soup.select("a[href]")),
+        "images_found": len(soup.select("img")),
+        "videos_found": len(soup.select("video")),
+        "age_verification_wall_asset": "age-verification-wall.css" in html.lower(),
+        "server_blurred_flag": blurred_flag,
+        "body_text_excerpt": body_text[:500],
+    }
 
 
 def fetch_html(
@@ -450,8 +477,18 @@ def scrape_category(
         html = response.text
         page_records, diag = extract_video_cards(html, response.url or page_url, category, page_number)
         if looks_like_access_gate(html, len(page_records)):
+            diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            diagnostic = safe_page_diagnostic(html, response.url or page_url, len(page_records))
+            diagnostic["access_gate_detected"] = True
+            diagnostic_path = diagnostics_dir / f"{slug}-page-{page_number}-diagnostic.json"
+            diagnostic_path.write_text(
+                json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\\n",
+                encoding="utf-8",
+            )
             raise AccessGateError(
-                f"{page_url} returned a login/verification interstitial rather than public cards."
+                f"{page_url} returned an age-verification/blurred page instead of category cards. "
+                f"Safe diagnostic saved to {diagnostic_path}. Complete the site's normal "
+                "verification in your own browser or run from a location where the listing is available."
             )
 
         pages_scraped += 1
@@ -474,9 +511,14 @@ def scrape_category(
         if page_number == 1 and not page_records:
             status = "no_cards"
             diagnostics_dir.mkdir(parents=True, exist_ok=True)
-            debug_path = diagnostics_dir / f"{slug}-page-1.html"
-            debug_path.write_text(html, encoding="utf-8", errors="replace")
-            LOG.warning("[%s] No cards recognized. Saved page HTML to %s", slug, debug_path)
+            diagnostic = safe_page_diagnostic(html, response.url or page_url, len(page_records))
+            diagnostic["access_gate_detected"] = False
+            diagnostic_path = diagnostics_dir / f"{slug}-page-1-diagnostic.json"
+            diagnostic_path.write_text(
+                json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\\n",
+                encoding="utf-8",
+            )
+            LOG.warning("[%s] No cards recognized. Saved safe diagnostic to %s", slug, diagnostic_path)
             break
         if not new_count:
             LOG.info("[%s] No new video links on page %d; stopping pagination.", slug, page_number)
