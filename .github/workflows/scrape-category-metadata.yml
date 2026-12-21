@@ -46,10 +46,10 @@ jobs:
     timeout-minutes: 360
     env:
       PYTHONUNBUFFERED: "1"
-      START_INDEX: ${{ inputs.start_index }}
-      MAX_CATEGORIES: ${{ inputs.max_categories }}
-      MAX_PAGES: ${{ inputs.max_pages }}
-      REQUEST_DELAY: ${{ inputs.request_delay }}
+      START_INDEX: ${{ inputs.start_index || '0' }}
+      MAX_CATEGORIES: ${{ inputs.max_categories || '1' }}
+      MAX_PAGES: ${{ inputs.max_pages || '2' }}
+      REQUEST_DELAY: ${{ inputs.request_delay || '2' }}
 
     steps:
       - name: Check out repository
