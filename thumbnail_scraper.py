@@ -108,11 +108,13 @@ EXTRACT_JS = r"""
     const rect = node.getBoundingClientRect();
     if (rect.width < 120 || rect.height < 70) continue;
     const css = getComputedStyle(node).backgroundImage || '';
-    const match = css.match(/url\(["']?(.*?)["']?\)/i);
+    const match = css.match(/url\((?:"([^"]+)"|'([^']+)'|(.+))\)/i);
     if (!match) continue;
+    const bgUrl = (match[1] || match[2] || match[3] || '').trim();
+    if (!bgUrl) continue;
     const parent = node.closest('a[href]');
     add({
-      sources: [match[1]],
+      sources: [bgUrl],
       alt: node.getAttribute('aria-label') || node.getAttribute('title') || '',
       page_link: parent ? absolute(parent.getAttribute('href')) : '',
       width: Math.round(rect.width),
