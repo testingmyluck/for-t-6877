@@ -1,19 +1,41 @@
-# Card thumbnail downloader
+# ALLXH category and thumbnail data collector
 
-This repository downloads the largest publicly exposed image candidate used by image cards on a target page. It uses a real Chromium browser so lazy-loaded images and JavaScript-rendered cards can be discovered.
+This repository contains tools for collecting public card metadata and thumbnails from ALLXH pages.
 
-## Run it
+## Category seeds
 
-Open the repository's Actions tab, choose **Download card thumbnails**, then choose **Run workflow**. The defaults target https://allxh.live/ and scan up to 3 pages. After the run finishes, download the `card-thumbnails-...` artifact. It contains an `output/thumbnails/` folder and JSON/CSV manifests.
+The exported category list is stored in [allxh-categories-2026-12-21.json](allxh-categories-2026-12-21.json). It currently contains 391 category records.
 
-The workflow also runs after changes to the scraper or workflow files are pushed to `main`. Output images are kept as Actions artifacts rather than committed into Git, so the repository does not grow with every run.
+## Collect videos from each category
 
-## Scope and behavior
+Install the [ALLXH Category Video Exporter Tampermonkey script](allxh-category-video-exporter.user.js) in a browser where you have normal, authorized access to the site's category listings.
 
-- Downloads original image bytes without resizing or recompressing them.
-- Prefers full/original/lazy image attributes and the largest `srcset` candidate.
-- Scrolls pages to trigger lazy loading, follows obvious same-domain Next links, and deduplicates URLs.
-- Records the source page, original image URL, dimensions when available, and download status in manifests.
-- Saves a screenshot in `output/debug/` when no usable images are found, to help diagnose site markup or access restrictions.
+The exporter:
+- Builds each category's `/best` URL.
+- Visits up to 20 pages per category.
+- Extracts title, detail URL, thumbnail URL candidates, preview URLs/data attributes, duration, views/likes text, tags, creator links, and selected card data attributes.
+- Saves progress in Tampermonkey storage and supports pause/resume.
+- Downloads one JSON file per category, plus a summary JSON.
 
-Only use this against pages and images you are allowed to access. The scraper does not log in, bypass access controls, or evade anti-bot protections. If the site blocks GitHub Actions or changes its markup, the run will fail with diagnostics instead of silently claiming success.
+Read [DATA_COLLECTION.md](DATA_COLLECTION.md) for setup and export instructions.
+
+**Access note:** the GitHub-hosted headless browser encountered a site's login/signup prompt with the listing blurred behind it. This repository does not attempt to bypass login or age-verification controls. Use the browser exporter after completing the site's normal access steps.
+
+## Add exports and normalize them
+
+Put the downloaded `allxh-videos-<slug>.json` files into [data/category-videos](data/category-videos/), then commit them to `main`.
+
+The **Validate ALLXH category video exports** workflow automatically:
+1. Checks the Tampermonkey script's JavaScript syntax.
+2. Validates the uploaded category JSON files.
+3. Deduplicates video detail URLs across categories while merging category membership.
+4. Creates and commits:
+   - `data/normalized/allxh-videos.ndjson`
+   - `data/normalized/summary.json`
+5. Uploads the normalized files as a 30-day Actions artifact.
+
+The NDJSON output is intended for the later database import step. Original per-category JSON files are kept unchanged.
+
+## Standalone thumbnail tool
+
+The older `thumbnail_scraper.py` and manual **Download card thumbnails (legacy standalone run)** workflow remain available for pages that are accessible to the GitHub runner without an interactive access prompt. That workflow is manual-only and is not the category video collector.
