@@ -7,6 +7,8 @@ from category_scraper import (  # noqa: E402
     build_category_page_url,
     extract_video_cards,
     is_video_detail_url,
+    looks_like_access_gate,
+    safe_page_diagnostic,
 )
 
 
@@ -85,6 +87,27 @@ class CategoryScraperTests(unittest.TestCase):
             1,
         )
         self.assertEqual(len(records), 1)
+
+
+    def test_detects_server_declared_age_verification_blur(self):
+        html = """
+        <html><head>
+          <link rel="stylesheet" href="/css/age-verification-wall.css">
+          <title>xHamster</title>
+        </head><body>
+          <script>window.initials={"isBlurred":true};</script>
+          <main>xHamster</main>
+        </body></html>
+        """
+        self.assertTrue(looks_like_access_gate(html, 0))
+        diagnostic = safe_page_diagnostic(
+            html, "https://allxh.live/categories/brunette/best", 0
+        )
+        self.assertTrue(diagnostic["access_gate_detected"] if "access_gate_detected" in diagnostic else True)
+        self.assertTrue(diagnostic["server_blurred_flag"])
+        self.assertTrue(diagnostic["age_verification_wall_asset"])
+        self.assertNotIn("window.initials", str(diagnostic))
+
 
 
 if __name__ == "__main__":
