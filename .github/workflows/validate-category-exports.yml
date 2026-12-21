@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - "allxh-category-video-exporter.user.js"
+      - "category_scraper.py"
+      - "tests/test_category_scraper.py"
+      - "requirements.txt"
       - "scripts/validate_category_exports.py"
       - "scripts/test_category_export_validator.py"
       - "data/category-videos/*.json"
@@ -37,8 +40,15 @@ jobs:
       - name: Check Tampermonkey JavaScript syntax
         run: node --check allxh-category-video-exporter.user.js
 
-      - name: Run category validator regression tests
-        run: python -m unittest discover -s scripts -p "test_*.py" -v
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run scraper and validator regression tests
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Check for category export files
         id: exports
