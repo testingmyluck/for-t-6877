@@ -1,0 +1,102 @@
+name: Scrape ALLXH category metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_index:
+        description: Zero-based category offset (0 starts at the first category)
+        required: true
+        default: "0"
+        type: string
+      max_categories:
+        description: Categories to process (use 0 for all remaining categories)
+        required: true
+        default: "5"
+        type: string
+      max_pages:
+        description: Maximum listing pages per category (1-20)
+        required: true
+        default: "20"
+        type: string
+      request_delay:
+        description: Seconds between page requests (minimum 1)
+        required: true
+        default: "2"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: allxh-category-html-scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    name: Fetch and parse server-rendered category pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PYTHONUNBUFFERED: "1"
+      START_INDEX: ${{ inputs.start_index }}
+      MAX_CATEGORIES: ${{ inputs.max_categories }}
+      MAX_PAGES: ${{ inputs.max_pages }}
+      REQUEST_DELAY: ${{ inputs.request_delay }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run scraper and regression tests
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s scripts -p "test_*.py" -v
+          python category_scraper.py \
+            --categories-file allxh-categories-2026-12-21.json \
+            --output-dir data/category-videos \
+            --start-index "$START_INDEX" \
+            --max-categories "$MAX_CATEGORIES" \
+            --max-pages "$MAX_PAGES" \
+            --delay "$REQUEST_DELAY"
+
+      - name: Normalize the combined category exports
+        run: |
+          python scripts/validate_category_exports.py \
+            --input-dir data/category-videos \
+            --output-dir data/normalized
+
+      - name: Commit category and normalized exports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/category-videos data/normalized data/scrape-run-summary.json
+          if git diff --cached --quiet; then
+            echo "No data changes to commit."
+          else
+            git commit -m "Scrape ALLXH category video metadata"
+            git push
+          fi
+
+      - name: Upload exports and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allxh-category-scrape-${{ github.run_number }}
+          path: |
+            data/category-videos/
+            data/normalized/
+            data/diagnostics/
+            data/scrape-run-summary.json
+          if-no-files-found: warn
+          retention-days: 30
