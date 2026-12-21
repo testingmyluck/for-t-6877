@@ -1,0 +1,23 @@
+{
+  "site": "https://allxh.live",
+  "source_directory": "data/category-videos",
+  "category_files_found": 1,
+  "category_files_valid": 1,
+  "category_files_invalid": 0,
+  "videos_before_deduplication": 26,
+  "unique_videos": 26,
+  "duplicate_video_urls_merged": 0,
+  "categories": [
+    {
+      "file": "allxh-videos-18-year-old.json",
+      "category_slug": "18-year-old",
+      "category_name": "18 Year Old",
+      "pages_scraped": 2,
+      "total_videos_reported": 26,
+      "videos_valid": 26,
+      "extracted_at": "2026-12-21T06:07:50.272293+00:00",
+      "best_url": "https://allxh.live/categories/18-year-old/best"
+    }
+  ],
+  "errors": []
+}
