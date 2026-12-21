@@ -14,6 +14,7 @@ on:
       - "scripts/test_category_export_validator.py"
       - "data/category-videos/*.json"
       - ".github/workflows/validate-category-exports.yml"
+      - ".github/workflows/scrape-category-metadata.yml"
 
 permissions:
   contents: write
