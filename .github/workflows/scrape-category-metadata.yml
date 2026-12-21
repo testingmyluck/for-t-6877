@@ -1,14 +1,6 @@
 name: Scrape ALLXH category metadata
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "category_scraper.py"
-      - "tests/test_category_scraper.py"
-      - "requirements.txt"
-      - ".github/workflows/scrape-category-metadata.yml"
   workflow_dispatch:
     inputs:
       start_index:
@@ -19,12 +11,12 @@ on:
       max_categories:
         description: Categories to process (use 0 for all remaining categories)
         required: true
-        default: "5"
+        default: "1"
         type: string
       max_pages:
         description: Maximum listing pages per category (1-20)
         required: true
-        default: "20"
+        default: "2"
         type: string
       request_delay:
         description: Seconds between page requests (minimum 1)
@@ -93,6 +85,9 @@ jobs:
             echo "No data changes to commit."
           else
             git commit -m "Scrape ALLXH category video metadata"
+            # Merge non-scrape commits made while this workflow was running.
+            git fetch origin main
+            git rebase origin/main
             git push
           fi
 
