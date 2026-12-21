@@ -365,7 +365,7 @@ def looks_like_access_gate(html: str, card_count: int) -> bool:
         return False
 
     lowered = html.lower()
-    blurred_flag = bool(re.search(r'"?isblurred"?\\s*:\\s*true', lowered))
+    blurred_flag = bool(re.search(r'"?isblurred"?\s*:\s*true', lowered))
     age_wall_asset = "age-verification-wall.css" in lowered
     if blurred_flag and age_wall_asset:
         return True
@@ -381,7 +381,7 @@ def safe_page_diagnostic(html: str, page_url: str, card_count: int) -> dict[str,
     """Build a compact diagnostic without storing inline scripts or session telemetry."""
     soup = BeautifulSoup(html, "html.parser")
     body_text = clean_text(soup.body.get_text(" ", strip=True) if soup.body else "")
-    blurred_flag = bool(re.search(r'"?isblurred"?\\s*:\\s*true', html, re.I))
+    blurred_flag = bool(re.search(r'"?isblurred"?\s*:\s*true', html, re.I))
     return {
         "page_url": page_url,
         "page_title": clean_text(soup.title.get_text(" ", strip=True)) if soup.title else "",
