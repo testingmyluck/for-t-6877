@@ -1,45 +1,52 @@
-# ALLXH category video collection
+# ALLXH category metadata collection
 
-## Why the collection runs in the browser
+## Preferred scraper: server-rendered HTML
 
-The first GitHub-hosted browser test reached an ALLXH/xHamster sign-up/login overlay. The listing behind it was blurred and the automation had no usable video-card DOM. The runner itself was healthy: Python dependencies, Chromium installation, and the scraper unit tests passed. The old generic thumbnail job is therefore not a suitable way to collect category videos from an unauthenticated hosted runner. This project does not attempt to dismiss or bypass login, age-verification, or other access controls.
+The category pages are reported to include video-card metadata in their initial HTML response. The Python scraper therefore uses requests and BeautifulSoup first. It does not need Chromium or JavaScript for a normal listing page.
 
-Use the Tampermonkey exporter in a normal browser session where you already have legitimate access to the site's category listings.
+Test one category locally:
 
-## Export the categories
+    pip install -r requirements.txt
+    python category_scraper.py --start-index 0 --max-categories 1 --max-pages 2 --delay 2
 
-1. Install `allxh-category-video-exporter.user.js` from this repository in Tampermonkey.
-2. Open `https://allxh.live/categories` and make sure the site's normal access prompts have been completed.
-3. Click **Start / Resume** in the exporter panel.
-4. The script reads the 391 category seeds from this repository's `allxh-categories-2026-12-21.json`.
-5. For each category it opens `/best`, collects up to 20 pages, and downloads one JSON file named `allxh-videos-<slug>.json`.
-6. Allow multiple downloads in your browser when prompted. The script stores progress in Tampermonkey storage, so you can pause or resume. It does not close or bypass site access prompts.
+The scraper reads allxh-categories-2026-12-21.json, appends /best to each category URL, then follows the reported path-based pagination:
 
-Each video record attempts to preserve:
-- Video ID and detail URL
-- Title and card text
-- Thumbnail URL and responsive/lazy image candidates
-- Preview video URLs and preview-related data attributes
-- Duration, views and likes text where exposed in the card
-- Tags and creator/model links
-- Card, image and video `data-*` attributes
-- Category, source page and page number
+- /categories/brunette/best
+- /categories/brunette/best/2
+- /categories/brunette/best/3
 
-Some fields can be empty when the listing does not expose them until a preview is loaded or when the site's markup changes. The exporter records what the page exposes; it does not invent missing values or download video streams.
+It saves one file per category in data/category-videos/, named allxh-videos-<slug>.json. The output is compatible with scripts/validate_category_exports.py, which creates the deduplicated data/normalized/allxh-videos.ndjson import file.
 
-## Add exports to the repository
+## GitHub Actions
 
-Upload all `allxh-videos-<slug>.json` files into `data/category-videos/` and commit them to `main`.
+Open **Actions → Scrape ALLXH category metadata → Run workflow**.
 
-That push triggers **Validate ALLXH category video exports**. It checks the per-category files, deduplicates video detail URLs across categories, merges category membership, and writes:
-- `data/normalized/allxh-videos.ndjson`
-- `data/normalized/summary.json`
+Recommended first-run settings:
+- start_index: 0
+- max_categories: 1
+- max_pages: 2
+- request_delay: 2
 
-The validator workflow commits those normalized files back to the repository and also uploads them as a 30-day Actions artifact. NDJSON is suitable for a later streaming database import, while the original per-category JSON files remain intact.
+After inspecting the first export and run summary, process the categories in batches by changing start_index. max_categories=0 means all remaining categories, but a full run can be long because every category may request up to 20 pages.
 
-## Limits
+## Extracted fields
 
-- The exporter visits at most 20 pages per category.
-- Pagination follows a visible next/numbered link. When none is exposed, it probes the common `?page=N` pattern and stops when the page yields no new video URLs.
-- A category with no visible cards can produce a JSON file with zero videos. Review the summary and failed/empty categories before the database import.
-- The browser must be allowed to download multiple files from `allxh.live`.
+Each record attempts to preserve the video detail URL, title, thumbnail URL and responsive image candidates, preview URLs exposed in the HTML, duration, views/likes text, card data attributes, card text, and any tag/creator links present in the listing card.
+
+Tags or other metadata that only exist on an individual video detail page are not fabricated. They can be added in a separate, optional detail-page enrichment pass after the listing parser is validated.
+
+## Selector diagnostics and access handling
+
+The scraper does not depend on a literal div.video-card selector. It identifies same-site links containing an image or video, then examines nearby ancestors for title, duration, and card metadata. This accommodates generated CSS-module class names.
+
+If the first page contains no recognizable cards, the scraper saves the returned HTML under data/diagnostics/ and marks the export no_cards. Inspect that HTML before importing the category. HTTP 401/403, login or verification interstitials, and redirects to another host are treated as access failures. The scraper does not dismiss or bypass those controls.
+
+Requests are sequential and throttled. HTTP 429 responses respect Retry-After; the scraper does not rotate identities, proxies, or user sessions to evade rate limits.
+
+## Browser exporter fallback
+
+allxh-category-video-exporter.user.js remains available for a normal browser session where the site's listing cards are accessible. It can help if the server-rendered HTML is incomplete or the site starts requiring browser-side rendering.
+
+## Legacy thumbnail-only tool
+
+thumbnail_scraper.py and download-thumbnails.yml remain as a separate, manual-only image diagnostic. They are not the category metadata pipeline.
