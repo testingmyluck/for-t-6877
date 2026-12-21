@@ -23,6 +23,14 @@ on:
         required: true
         default: "2"
         type: string
+      runner:
+        description: Use GitHub-hosted or a registered self-hosted Linux runner
+        required: true
+        default: github-hosted
+        type: choice
+        options:
+          - github-hosted
+          - self-hosted-linux
 
 permissions:
   contents: write
@@ -34,7 +42,7 @@ concurrency:
 jobs:
   scrape:
     name: Fetch and parse server-rendered category pages
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner == 'self-hosted-linux' && fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 360
     env:
       PYTHONUNBUFFERED: "1"
