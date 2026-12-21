@@ -185,15 +185,18 @@ def extract_thumbnail_candidates(root: Tag, page_url: str) -> tuple[list[str], T
     image = root.select_one("img")
     candidates: list[str] = []
     if image:
-        for attr in (
-            "data-full", "data-original", "data-large", "data-lazy-src",
-            "data-src", "data-image", "data-url", "src",
-        ):
+        # Prefer explicit original/large values, then the highest srcset candidate,
+        # then lazy/current src values. This keeps thumbnail_url as the best exposed size.
+        for attr in ("data-full", "data-original", "data-large"):
             candidate = absolute_url(image.get(attr), page_url)
             if candidate:
                 candidates.append(candidate)
         for attr in ("data-srcset", "srcset"):
             candidates.extend(srcset_urls(str(image.get(attr) or ""), page_url))
+        for attr in ("data-lazy-src", "data-src", "data-image", "data-url", "src"):
+            candidate = absolute_url(image.get(attr), page_url)
+            if candidate:
+                candidates.append(candidate)
         picture = image.find_parent("picture")
         if picture:
             for source in picture.select("source"):
@@ -432,7 +435,14 @@ def scrape_category(
     for page_number in range(1, max_pages + 1):
         page_url = build_category_page_url(str(category["category_url"]), page_number)
         LOG.info("[%s] Fetching page %d/%d: %s", slug, page_number, max_pages, page_url)
-        response = fetch_html(session, page_url, timeout, request_delay)
+        try:
+            response = fetch_html(session, page_url, timeout, request_delay)
+        except requests.HTTPError as exc:
+            status_code = exc.response.status_code if exc.response is not None else None
+            if page_number > 1 and status_code in (404, 410):
+                LOG.info("[%s] Pagination ended with HTTP %s on page %d.", slug, status_code, page_number)
+                break
+            raise
         content_type = response.headers.get("Content-Type", "").lower()
         if content_type and "html" not in content_type and "xhtml" not in content_type:
             raise RuntimeError(f"Expected HTML from {page_url}; received {content_type}")
