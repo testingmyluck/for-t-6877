@@ -1,0 +1,59 @@
+name: Validate ALLXH category video exports
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "data/category-videos/*.json"
+      - "scripts/validate_category_exports.py"
+      - ".github/workflows/validate-category-exports.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: allxh-category-export-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate and combine category JSON files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate exports and build database import file
+        run: |
+          python scripts/validate_category_exports.py \
+            --input-dir data/category-videos \
+            --output-dir data/normalized
+
+      - name: Commit normalized JSON data to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/normalized/allxh-videos.ndjson data/normalized/summary.json
+          if git diff --cached --quiet; then
+            echo "No normalized data changes to commit."
+          else
+            git commit -m "Update normalized ALLXH category video data"
+            git push
+          fi
+
+      - name: Upload normalized data artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: allxh-normalized-data-${{ github.run_number }}
+          path: data/normalized/
+          if-no-files-found: error
+          retention-days: 30
