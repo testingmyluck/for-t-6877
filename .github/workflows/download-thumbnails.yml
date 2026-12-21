@@ -32,7 +32,7 @@ concurrency:
 jobs:
   download:
     name: Find and download card images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       TARGET_URL: ${{ github.event.inputs.source_url || 'https://allxh.live/' }}
