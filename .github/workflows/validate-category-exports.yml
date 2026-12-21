@@ -6,8 +6,9 @@ on:
     branches:
       - main
     paths:
-      - "data/category-videos/*.json"
+      - "allxh-category-video-exporter.user.js"
       - "scripts/validate_category_exports.py"
+      - "data/category-videos/*.json"
       - ".github/workflows/validate-category-exports.yml"
 
 permissions:
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate and combine category JSON files
+    name: Check exporter and normalize category data
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -32,13 +33,29 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check Tampermonkey JavaScript syntax
+        run: node --check allxh-category-video-exporter.user.js
+
+      - name: Check for category export files
+        id: exports
+        shell: bash
+        run: |
+          if compgen -G "data/category-videos/*.json" > /dev/null; then
+            echo "has_exports=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_exports=false" >> "$GITHUB_OUTPUT"
+            echo "No category JSON exports yet; JavaScript syntax check passed."
+          fi
+
       - name: Validate exports and build database import file
+        if: steps.exports.outputs.has_exports == 'true'
         run: |
           python scripts/validate_category_exports.py \
             --input-dir data/category-videos \
             --output-dir data/normalized
 
-      - name: Commit normalized JSON data to repository
+      - name: Commit normalized data to repository
+        if: steps.exports.outputs.has_exports == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -51,6 +68,7 @@ jobs:
           fi
 
       - name: Upload normalized data artifact
+        if: steps.exports.outputs.has_exports == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: allxh-normalized-data-${{ github.run_number }}
