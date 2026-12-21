@@ -8,6 +8,7 @@ on:
     paths:
       - "allxh-category-video-exporter.user.js"
       - "scripts/validate_category_exports.py"
+      - "scripts/test_category_export_validator.py"
       - "data/category-videos/*.json"
       - ".github/workflows/validate-category-exports.yml"
 
@@ -35,6 +36,9 @@ jobs:
 
       - name: Check Tampermonkey JavaScript syntax
         run: node --check allxh-category-video-exporter.user.js
+
+      - name: Run category validator regression tests
+        run: python -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Check for category export files
         id: exports
