@@ -9,6 +9,8 @@ from category_scraper import (  # noqa: E402
     is_video_detail_url,
     looks_like_access_gate,
     safe_page_diagnostic,
+    srcset_urls,
+    is_media_preview_url,
 )
 
 
@@ -40,6 +42,9 @@ class CategoryScraperTests(unittest.TestCase):
         self.assertFalse(is_video_detail_url("/categories/blonde", page))
         self.assertFalse(is_video_detail_url("/tags/blue", page))
         self.assertTrue(is_video_detail_url("/videos/example-123", page))
+        self.assertTrue(is_video_detail_url("/shorts/example-456", page))
+        self.assertFalse(is_video_detail_url("/photos/gallery/example-789", page))
+        self.assertFalse(is_video_detail_url("/ff/out?utm_source=menu", page))
 
     def test_extracts_metadata_without_a_fixed_card_class_name(self):
         html = """
@@ -73,6 +78,7 @@ class CategoryScraperTests(unittest.TestCase):
         self.assertEqual(row["duration"], "12:34")
         self.assertIn("https://static.cdnsolutions.media/preview.mp4", row["preview_urls"])
         self.assertEqual(row["category_slug"], "brunette")
+        self.assertEqual(row["media_type"], "video")
         self.assertEqual(diagnostics["video_cards_found"], 1)
 
     def test_deduplicates_cards_with_the_same_video_url(self):
@@ -107,6 +113,26 @@ class CategoryScraperTests(unittest.TestCase):
         self.assertTrue(diagnostic["server_blurred_flag"])
         self.assertTrue(diagnostic["age_verification_wall_asset"])
         self.assertNotIn("window.initials", str(diagnostic))
+
+
+
+    def test_srcset_keeps_cdn_transform_commas_and_orders_large_first(self):
+        srcset = (
+            "https://cdn.example.test/a/s(w:526,h:298),webp/video.webp 526w, "
+            "https://cdn.example.test/a/s(w:1280,h:720),webp/video.webp 1280w"
+        )
+        urls = srcset_urls(srcset, "https://allxh.live/categories/brunette/best")
+        self.assertEqual(len(urls), 2)
+        self.assertEqual(
+            urls[0],
+            "https://cdn.example.test/a/s(w:1280,h:720),webp/video.webp",
+        )
+        self.assertTrue(urls[1].endswith("s(w:526,h:298),webp/video.webp"))
+
+    def test_preview_urls_must_be_actual_media_not_internal_pages(self):
+        self.assertTrue(is_media_preview_url("https://static.cdnsolutions.media/preview/test.mp4"))
+        self.assertFalse(is_media_preview_url("https://allxh.live/categories/brunette/video"))
+        self.assertFalse(is_media_preview_url("https://allxh.live/videos/example-123"))
 
 
 
