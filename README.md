@@ -1,39 +1,44 @@
 # ALLXH category and thumbnail data collector
 
-This repository collects category video metadata and exposed thumbnail/preview URLs from ALLXH listings.
+This repository contains a Python scraper and a browser fallback for collecting category-card metadata exposed by ALLXH listings.
 
 ## Category seeds
 
 The 391 category seeds are stored in allxh-categories-2026-12-21.json.
 
-## Recommended: Python scraper for server-rendered pages
+## Recommended: Python server-rendered HTML scraper
 
-The category pages are reported to include their card metadata in the initial HTML response. The primary approach is therefore the Python requests + BeautifulSoup scraper:
+Install dependencies and test one category across two pages:
 
-    pip install -r requirements.txt
-    python category_scraper.py --start-index 0 --max-categories 1 --max-pages 2 --delay 2
+    py -3.11 -m pip install -r requirements.txt
+    py -3.11 category_scraper.py --start-index 0 --max-categories 1 --max-pages 2 --delay 2
+    py -3.11 scripts/validate_category_exports.py --input-dir data/category-videos --output-dir data/normalized
 
-It appends /best to each category URL, follows path-based pages such as /best/2, and writes one JSON export per category into data/category-videos/. The output is compatible with the existing validator and NDJSON database-import pipeline.
+The scraper appends /best, follows path-based pagination such as /best/2, extracts video and short-video cards, and writes one JSON file per category in data/category-videos/. It excludes promotional links and photo-gallery cards, preserves full responsive thumbnail URLs, and filters preview links to actual media URLs.
 
-To run it in GitHub Actions, open **Actions → Scrape ALLXH category metadata → Run workflow**. Start with one category and two pages, inspect the artifact, and then process the 391 categories in batches. A delay of at least two seconds is the default.
+The first verified two-page sample yielded 19 records (14 standard videos and five shorts). Titles, detail URLs, thumbnails and preview URLs were available for all 19. Durations were available on 14; category cards did not expose views, likes or tags in that sample. Missing fields remain empty rather than being guessed.
 
-See DATA_COLLECTION.md for the exact options, export format, diagnostics, and access-handling behavior.
+## GitHub Actions
+
+Open **Actions → Scrape ALLXH category metadata → Run workflow**. The workflow is manual-only. Start with one category and two pages, inspect the JSON, then increase the batch size or use start_index to continue.
+
+Important: GitHub-hosted runners sometimes receive an age-verification/blur response instead of the listing. The scraper recognizes this and stops without bypassing the site's gate. Run locally on a network where you normally have access, or configure a self-hosted Linux runner on such a network. Register the runner under repository Settings → Actions → Runners before selecting it.
+
+See DATA_COLLECTION.md for the full instructions and limitations.
 
 ## Browser exporter fallback
 
-The ALLXH Category Video Exporter Tampermonkey script remains available for a normal browser session where the site's listing cards are accessible. It can collect title, detail URL, thumbnail and preview candidates, duration, views/likes text, and any tags or creator links exposed by the card. It supports pause/resume and downloads one JSON file per category.
+allxh-category-video-exporter.user.js remains available for a normal browser session where the listing is accessible. It supports pause/resume and exports one JSON file per category.
 
-The earlier GitHub-hosted headless-browser thumbnail test encountered a login/signup prompt with the listing blurred behind it. The new HTML scraper will test the reported public SSR endpoint directly. If it receives a login or verification interstitial, it records the failure and does not attempt to bypass it.
+## Validate and normalize
 
-## Add exports and normalize them
-
-The Validate ALLXH category video exports workflow can validate category JSON files in data/category-videos, deduplicate video detail URLs across categories, merge category membership, and build:
+The Validate ALLXH category video exports workflow checks the JavaScript and Python regression tests, validates uploaded per-category JSON files, deduplicates video detail URLs across categories, merges category membership, and produces:
 
 - data/normalized/allxh-videos.ndjson
 - data/normalized/summary.json
 
-The NDJSON output is intended for the later database import step. Original per-category JSON files are kept intact.
+The NDJSON output is intended for a later PostgreSQL import. Original per-category files remain intact.
 
-## Standalone thumbnail tool
+## Legacy thumbnail tool
 
-The older thumbnail_scraper.py and Download card thumbnails workflow remain as a separate, manual-only image diagnostic. They are not the category metadata pipeline.
+thumbnail_scraper.py and Download card thumbnails remain separate, manual-only image diagnostics.
