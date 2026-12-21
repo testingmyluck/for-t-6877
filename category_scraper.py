@@ -57,7 +57,9 @@ def absolute_url(value: str | None, page_url: str) -> str:
         return ""
 
 
+
 def is_video_detail_url(value: str, page_url: str) -> bool:
+    """Accept only the site's video and short-video detail routes."""
     resolved = absolute_url(value, page_url)
     if not resolved:
         return False
@@ -65,7 +67,7 @@ def is_video_detail_url(value: str, page_url: str) -> bool:
     if parsed.hostname not in SITE_HOSTS:
         return False
     segments = [part.lower() for part in parsed.path.split("/") if part]
-    if not segments or segments[0] in SKIP_FIRST_SEGMENTS:
+    if not segments or segments[0] not in {"videos", "shorts"}:
         return False
     if parsed.path.rstrip("/") == urlparse(page_url).path.rstrip("/"):
         return False
@@ -73,8 +75,15 @@ def is_video_detail_url(value: str, page_url: str) -> bool:
 
 
 def srcset_urls(value: str, page_url: str) -> list[str]:
+    """Parse srcset while preserving unspaced commas inside CDN image URLs.
+
+    ALLXH image URLs use transformations such as
+    s(w:1280,h:720),webp/..., so splitting on every comma truncates URLs.
+    Srcset candidates are separated by a comma followed by whitespace.
+    """
     ranked: list[tuple[float, str]] = []
-    for item in (value or "").split(","):
+    items = re.split(r",\s+(?=(?:https?:)?//|/|[A-Za-z0-9])", value or "")
+    for item in items:
         parts = item.strip().split()
         if not parts:
             continue
@@ -83,12 +92,28 @@ def srcset_urls(value: str, page_url: str) -> list[str]:
             match = re.fullmatch(r"([\d.]+)(w|x)", parts[-1].lower())
             if match:
                 score = float(match.group(1)) * (1000 if match.group(2) == "x" else 1)
-        candidate = absolute_url(parts[0], page_url)
+        candidate = absolute_url(parts[0].rstrip(","), page_url)
         if candidate:
             ranked.append((score, candidate))
     ranked.sort(key=lambda item: item[0], reverse=True)
-    return [url for _, url in ranked]
+    return list(dict.fromkeys(url for _, url in ranked))
 
+
+def image_width_score(url: str) -> int:
+    """Rank CDN image URLs by their explicit transformation width."""
+    match = re.search(r"s\(w:(\d+)", url)
+    return int(match.group(1)) if match else 0
+
+
+def is_media_preview_url(url: str) -> bool:
+    """Reject internal navigation links masquerading as preview URLs."""
+    parsed = urlparse(url)
+    if parsed.hostname in SITE_HOSTS:
+        return False
+    path = parsed.path.lower()
+    if Path(path).suffix in {".mp4", ".m4v", ".webm", ".mov", ".m3u8", ".mpd"}:
+        return True
+    return bool(re.search(r"/(?:preview|previews|trailer|trailers)(?:/|$)", path))
 
 def data_attributes(node: Tag | None) -> dict[str, str]:
     if not isinstance(node, Tag):
@@ -181,35 +206,51 @@ def extract_duration(root: Tag, card_text: str) -> str:
     return match.group(0) if match else ""
 
 
+
 def extract_thumbnail_candidates(root: Tag, page_url: str) -> tuple[list[str], Tag | None]:
     image = root.select_one("img")
-    candidates: list[str] = []
+    full_candidates: list[str] = []
+    responsive_candidates: list[str] = []
+    fallback_candidates: list[str] = []
+
     if image:
-        # Prefer explicit original/large values, then the highest srcset candidate,
-        # then lazy/current src values. This keeps thumbnail_url as the best exposed size.
         for attr in ("data-full", "data-original", "data-large"):
             candidate = absolute_url(image.get(attr), page_url)
             if candidate:
-                candidates.append(candidate)
+                full_candidates.append(candidate)
+
         for attr in ("data-srcset", "srcset"):
-            candidates.extend(srcset_urls(str(image.get(attr) or ""), page_url))
-        for attr in ("data-lazy-src", "data-src", "data-image", "data-url", "src"):
-            candidate = absolute_url(image.get(attr), page_url)
-            if candidate:
-                candidates.append(candidate)
+            responsive_candidates.extend(srcset_urls(str(image.get(attr) or ""), page_url))
+
         picture = image.find_parent("picture")
         if picture:
             for source in picture.select("source"):
                 for attr in ("data-srcset", "srcset"):
-                    candidates.extend(srcset_urls(str(source.get(attr) or ""), page_url))
+                    responsive_candidates.extend(
+                        srcset_urls(str(source.get(attr) or ""), page_url)
+                    )
+
+        for attr in ("data-lazy-src", "data-src", "data-image", "data-url", "src"):
+            candidate = absolute_url(image.get(attr), page_url)
+            if candidate:
+                fallback_candidates.append(candidate)
 
     for node in [root, *root.select("[style*='background-image']")]:
         style = str(node.get("style") or "")
         for match in re.finditer(r"""url\(\s*(['"]?)(.*?)\1\s*\)""", style, flags=re.I):
             candidate = absolute_url(match.group(2), page_url)
             if candidate:
-                candidates.append(candidate)
-    return list(dict.fromkeys(candidates)), image
+                fallback_candidates.append(candidate)
+
+    responsive_candidates = sorted(
+        dict.fromkeys(responsive_candidates),
+        key=image_width_score,
+        reverse=True,
+    )
+    candidates = list(dict.fromkeys(
+        full_candidates + responsive_candidates + fallback_candidates
+    ))
+    return candidates, image
 
 
 def extract_preview_urls(root: Tag, page_url: str) -> list[str]:
@@ -217,11 +258,11 @@ def extract_preview_urls(root: Tag, page_url: str) -> list[str]:
     for video in root.select("video"):
         for attr in ("src", "data-src", "data-preview", "data-preview-src"):
             candidate = absolute_url(video.get(attr), page_url)
-            if candidate:
+            if candidate and is_media_preview_url(candidate):
                 found.append(candidate)
         for source in video.select("source"):
             candidate = absolute_url(source.get("src") or source.get("data-src"), page_url)
-            if candidate:
+            if candidate and is_media_preview_url(candidate):
                 found.append(candidate)
 
     for node in [root, *root.select("*")]:
@@ -234,15 +275,14 @@ def extract_preview_urls(root: Tag, page_url: str) -> list[str]:
             for raw in values:
                 raw_text = str(raw)
                 candidate = absolute_url(raw_text, page_url)
-                if candidate:
+                if candidate and is_media_preview_url(candidate):
                     found.append(candidate)
                 else:
                     for match in URL_RE.findall(raw_text):
                         candidate = absolute_url(match.rstrip("),;"), page_url)
-                        if candidate:
+                        if candidate and is_media_preview_url(candidate):
                             found.append(candidate)
     return list(dict.fromkeys(found))
-
 
 def extract_links(root: Tag, page_url: str, patterns: tuple[str, ...]) -> list[dict[str, str]]:
     output: list[dict[str, str]] = []
@@ -302,15 +342,18 @@ def extract_video_cards(
         )
         views = re.search(r"\b[\d,.]+\s*(?:views?|watching)\b", card_text, re.I)
         likes = re.search(r"\b[\d,.]+\s*(?:likes?|votes?)\b", card_text, re.I)
+        video_path_parts = [part for part in urlparse(href).path.split("/") if part]
+        media_type = "short" if video_path_parts[0].lower() == "shorts" else "video"
         video_id = (
             card_data.get("data-video-id")
             or card_data.get("data-id")
             or data_attributes(anchor).get("data-id")
-            or urlparse(href).path.rstrip("/").split("/")[-1]
+            or video_path_parts[-1]
         )
 
         records.append({
             "video_id": str(video_id),
+            "media_type": media_type,
             "title": title,
             "video_url": href,
             "thumbnail_url": thumbnails[0] if thumbnails else "",
