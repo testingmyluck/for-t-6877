@@ -1,6 +1,14 @@
 name: Scrape ALLXH category metadata
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "category_scraper.py"
+      - "tests/test_category_scraper.py"
+      - "requirements.txt"
+      - ".github/workflows/scrape-category-metadata.yml"
   workflow_dispatch:
     inputs:
       start_index:
